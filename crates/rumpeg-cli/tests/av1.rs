@@ -7,11 +7,7 @@ fn cli_transcodes_av1_matroska_to_webm() {
     std::fs::create_dir_all(&dir).unwrap();
     let input = dir.join("input.mkv");
     let output = dir.join("output.webm");
-    std::fs::write(
-        &input,
-        include_bytes!("../../rumpeg/tests/fixtures/av1-10bit.mkv"),
-    )
-    .unwrap();
+    std::fs::write(&input, include_bytes!("fixtures/av1-10bit.mkv")).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_rumpeg"))
         .args(["convert", "-i"])
         .arg(&input)
