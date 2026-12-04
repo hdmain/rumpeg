@@ -9,6 +9,10 @@ pub fn convert_frame(src: &VideoFrame, dst_fmt: PixelFormat) -> Result<VideoFram
     }
     match (src.format, dst_fmt) {
         (PixelFormat::Yuv420p, PixelFormat::Rgb24) => yuv420_to_rgb24(src),
+        (PixelFormat::Yuv420p10le, PixelFormat::Yuv420p) => yuv420p10_to_yuv420(src),
+        (PixelFormat::Yuv420p10le, PixelFormat::Rgb24) => {
+            yuv420_to_rgb24(&yuv420p10_to_yuv420(src)?)
+        }
         (PixelFormat::Rgb24, PixelFormat::Yuv420p) => rgb24_to_yuv420(src),
         (PixelFormat::Rgb24, PixelFormat::Rgba) => rgb24_to_rgba(src),
         (PixelFormat::Rgba, PixelFormat::Rgb24) => rgba_to_rgb24(src),
@@ -20,6 +24,43 @@ pub fn convert_frame(src: &VideoFrame, dst_fmt: PixelFormat) -> Result<VideoFram
             "pixel conversion {a} -> {b} not implemented"
         ))),
     }
+}
+
+fn yuv420p10_to_yuv420(src: &VideoFrame) -> Result<VideoFrame> {
+    let mut dst = VideoFrame::alloc(PixelFormat::Yuv420p, src.width, src.height);
+    dst.pts = src.pts;
+    dst.key_frame = src.key_frame;
+    for plane in 0..3 {
+        let w = dst.strides[plane];
+        let data = src
+            .plane(plane)
+            .ok_or_else(|| Error::invalid_data("missing 10-bit plane"))?;
+        let stride = src
+            .strides
+            .get(plane)
+            .copied()
+            .filter(|&stride| stride >= w * 2)
+            .ok_or_else(|| Error::invalid_data("invalid 10-bit plane stride"))?;
+        if w == 0 {
+            continue;
+        }
+        for (row, output) in dst
+            .plane_mut(plane)
+            .unwrap()
+            .chunks_exact_mut(w)
+            .enumerate()
+        {
+            let input = row
+                .checked_mul(stride)
+                .and_then(|start| data.get(start..)?.get(..2 * w))
+                .ok_or_else(|| Error::invalid_data("truncated 10-bit plane"))?;
+            for (dst, src) in output.iter_mut().zip(input.chunks_exact(2)) {
+                let sample = u16::from_le_bytes([src[0], src[1]]);
+                *dst = ((u32::from(sample) + 2) >> 2).min(255) as u8;
+            }
+        }
+    }
+    Ok(dst)
 }
 
 #[inline]

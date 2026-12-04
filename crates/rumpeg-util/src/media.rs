@@ -253,6 +253,8 @@ pub enum PixelFormat {
     Bgra,
     /// Planar YUV 4:2:0 (I420).
     Yuv420p,
+    /// Planar 10-bit YUV 4:2:0 in little-endian 16-bit samples.
+    Yuv420p10le,
     /// Planar YUV 4:2:2.
     Yuv422p,
     /// Planar YUV 4:4:4.
@@ -272,6 +274,7 @@ impl PixelFormat {
             Self::Bgr24 => "bgr24",
             Self::Bgra => "bgra",
             Self::Yuv420p => "yuv420p",
+            Self::Yuv420p10le => "yuv420p10le",
             Self::Yuv422p => "yuv422p",
             Self::Yuv444p => "yuv444p",
             Self::Gray8 => "gray8",
@@ -284,7 +287,7 @@ impl PixelFormat {
         match self {
             Self::Rgb24 | Self::Rgba | Self::Bgr24 | Self::Bgra | Self::Gray8 => 1,
             Self::Nv12 => 2,
-            Self::Yuv420p | Self::Yuv422p | Self::Yuv444p => 3,
+            Self::Yuv420p | Self::Yuv420p10le | Self::Yuv422p | Self::Yuv444p => 3,
         }
     }
 
@@ -295,6 +298,7 @@ impl PixelFormat {
             Self::Rgb24 | Self::Bgr24 => 24,
             Self::Rgba | Self::Bgra => 32,
             Self::Yuv420p | Self::Nv12 => 12,
+            Self::Yuv420p10le => 24,
             Self::Yuv422p => 16,
             Self::Yuv444p => 24,
         }
@@ -303,7 +307,7 @@ impl PixelFormat {
     /// Horizontal chroma subsample shift (0 = full res).
     pub fn chroma_x_shift(self) -> u8 {
         match self {
-            Self::Yuv420p | Self::Nv12 | Self::Yuv422p => 1,
+            Self::Yuv420p | Self::Yuv420p10le | Self::Nv12 | Self::Yuv422p => 1,
             _ => 0,
         }
     }
@@ -311,7 +315,7 @@ impl PixelFormat {
     /// Vertical chroma subsample shift.
     pub fn chroma_y_shift(self) -> u8 {
         match self {
-            Self::Yuv420p | Self::Nv12 => 1,
+            Self::Yuv420p | Self::Yuv420p10le | Self::Nv12 => 1,
             _ => 0,
         }
     }
@@ -324,6 +328,7 @@ impl PixelFormat {
             "bgr24" => Self::Bgr24,
             "bgra" => Self::Bgra,
             "yuv420p" => Self::Yuv420p,
+            "yuv420p10le" => Self::Yuv420p10le,
             "yuv422p" => Self::Yuv422p,
             "yuv444p" => Self::Yuv444p,
             "gray" | "gray8" => Self::Gray8,

@@ -144,7 +144,7 @@ Useful convert knobs: `--map`, `-c` / `--c:v` / `--c:a` (including `copy`), `--f
 
 **Containers (mux)**
 - WAV, MP4 (`avc1` H.264 or `hev1` HEVC + optional AAC), raw Annex-B HEVC, image2 (JPEG/PNG)
-- Matroska / WebM (VP8 video)
+- Matroska / WebM (VP8 and VP9 video)
 - MPEG-TS mux: **not implemented**
 
 **Video codecs**
@@ -152,7 +152,7 @@ Useful convert knobs: `--map`, `-c` / `--c:v` / `--c:a` (including `copy`), `--f
 |-------|--------|--------|
 | H.264 | yes (CABAC+CAVLC) | rusty_h264 ME/CABAC/ABR (default); optional libx264 / NVENC; `native` Intra+P |
 | HEVC | yes (`rusty_h265`, progressive 8-bit 4:2:0) | pure-Rust I/P + QP/ABR (`oxideav-h265`) |
-| VP9 | yes (`rusty_vp9`) | no |
+| VP9 | yes (8-bit and 10-bit 4:2:0 via `rusty_vp9`) | yes (8-bit 4:2:0, I/P) |
 | VP8 | yes (8-bit 4:2:0, including interframes) | yes (I/P, fixed quantizer) |
 | AV1 | **no** (not registered; `rav1d` has C-ABI only) | no |
 | JPEG / PNG | yes | yes |
@@ -180,6 +180,7 @@ Overlay times are seconds on the input video timeline; positions are pixels from
 
 **Honest gaps**
 - No AV1 registration
+- VP9 encoding is 8-bit. VP9 12-bit and 10-bit 4:2:2 / 4:4:4 decoding are unsupported.
 - No 2-pass / full VBV model on the default encoder
 - Matroska / WebM muxing is video-only and writes files without a seek index or segment duration. CLI transcodes to these containers emit video only.
 - MPEG-TS: single-packet PSI only (no multi-section reassembly yet)

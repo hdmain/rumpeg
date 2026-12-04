@@ -200,9 +200,15 @@ fn plane_layout(format: PixelFormat, width: u32, height: u32) -> Vec<PlaneInfo> 
                 size: w * h,
             }]
         }
-        PixelFormat::Yuv420p => {
-            let cw = w.div_ceil(2);
+        PixelFormat::Yuv420p | PixelFormat::Yuv420p10le => {
+            let bytes_per_sample = if format == PixelFormat::Yuv420p10le {
+                2
+            } else {
+                1
+            };
+            let cw = w.div_ceil(2) * bytes_per_sample;
             let ch = h.div_ceil(2);
+            let w = w * bytes_per_sample;
             vec![
                 PlaneInfo {
                     stride: w,

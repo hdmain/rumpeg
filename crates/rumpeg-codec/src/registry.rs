@@ -112,7 +112,7 @@ impl Registry {
                 name: "vp9",
                 long_name: "VP9 (pure-Rust rusty_vp9 decode)",
                 media_type: MediaType::Video,
-                kind: CodecKind::Decoder,
+                kind: CodecKind::Both,
             },
             CodecDescriptor {
                 id: CodecId::Flac,

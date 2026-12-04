@@ -449,6 +449,7 @@ fn cmd_convert(
             matches!(
                 c.to_ascii_lowercase().as_str(),
                 "vp8"
+                    | "vp9"
                     | "hevc"
                     | "h265"
                     | "h264"
@@ -730,7 +731,7 @@ fn try_convert_video(
         let mut video = in_stream.codec_params.video().cloned().unwrap_or_default();
         if matches!(
             parse_video_codec_name(name)?,
-            CodecId::H264 | CodecId::Hevc | CodecId::Vp8
+            CodecId::H264 | CodecId::Hevc | CodecId::Vp8 | CodecId::Vp9
         ) {
             video.pix_fmt = PixelFormat::Yuv420p;
         }
@@ -761,7 +762,10 @@ fn try_convert_video(
         } else {
             in_stream.codec_params.codec_id
         };
-        if matches!(codec_id, CodecId::H264 | CodecId::Hevc | CodecId::Vp8) {
+        if matches!(
+            codec_id,
+            CodecId::H264 | CodecId::Hevc | CodecId::Vp8 | CodecId::Vp9
+        ) {
             video.pix_fmt = PixelFormat::Yuv420p;
         }
         CodecParams::video_codec(codec_id, video)
@@ -1122,6 +1126,7 @@ fn parse_bit_rate(s: &str) -> Result<u64> {
 fn parse_video_codec_name(name: &str) -> Result<CodecId> {
     match name.to_ascii_lowercase().as_str() {
         "vp8" => Ok(CodecId::Vp8),
+        "vp9" => Ok(CodecId::Vp9),
         "hevc" | "h265" => Ok(CodecId::Hevc),
         "h264" | "libx264" | "x264" | "h264_nvenc" | "nvenc" | "native" | "rumpeg" | "avc" => {
             Ok(CodecId::H264)
@@ -1260,8 +1265,8 @@ fn try_remux_copy(
         MediaType::Audio => copy_a,
         _ => false,
     };
-    let matroska_copy =
-        is_matroska_output(output) && in_stream.codec_params.codec_id == CodecId::Vp8;
+    let matroska_copy = is_matroska_output(output)
+        && matches!(in_stream.codec_params.codec_id, CodecId::Vp8 | CodecId::Vp9);
     if !want_copy || !(matroska_copy || output_supports_copy(in_stream.media_type, output)) {
         return Ok(None);
     }

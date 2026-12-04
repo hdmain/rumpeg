@@ -74,6 +74,10 @@ fn mux_roundtrip(codec_id: CodecId) {
             }
         }
         assert!(packets[0].is_key());
+        if matches!(codec_id, CodecId::Vp8 | CodecId::Vp9) {
+            assert!(!packets[1].is_key());
+            assert!(packets[3].is_key());
+        }
         for packet in &packets {
             mux.write_packet(packet).unwrap();
         }
@@ -147,4 +151,27 @@ fn vp8_roundtrip() {
 fn vp8_decodes_libvpx_webm() {
     // libvpx, testsrc2=size=32x32:rate=25, three frames with a key interval of twelve.
     decode_fixture(CodecId::Vp8, include_bytes!("fixtures/vp8.webm"));
+}
+
+#[test]
+fn vp9_roundtrip() {
+    mux_roundtrip(CodecId::Vp9);
+}
+
+#[test]
+fn vp9_decodes_10_bit_libvpx_matroska() {
+    // libvpx-vp9, lossless profile 2, luma = 257 + x + y, U = 511, V = 513.
+    let data = include_bytes!("fixtures/vp9-10bit.mkv");
+    decode_fixture(CodecId::Vp9, data);
+    let mut demux = FormatContext::open_io(MediaIo::from_bytes(data.to_vec())).unwrap();
+    let mut decoder = codec::open_decoder(&demux.streams()[0].codec_params).unwrap();
+    let frames = decoder.decode(&demux.read_packet().unwrap()).unwrap();
+    let Frame::Video(frame) = &frames[0] else {
+        panic!("expected video")
+    };
+    assert_eq!(frame.format, PixelFormat::Yuv420p10le);
+    assert_eq!(frame.strides, [64, 32, 32]);
+    for (plane, expected) in [(0, 257u16), (1, 511), (2, 513)] {
+        assert_eq!(&frame.plane(plane).unwrap()[..2], &expected.to_le_bytes());
+    }
 }

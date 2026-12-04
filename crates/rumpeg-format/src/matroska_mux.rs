@@ -1,5 +1,5 @@
 use crate::{IoWriter, Muxer, Stream};
-use rumpeg_util::{CodecId, CodecParams, Error, Packet, Rational, Result};
+use rumpeg_util::{CodecId, CodecParams, Error, Packet, PixelFormat, Rational, Result};
 
 const TIME_BASE: Rational = Rational::new(1, 1000);
 
@@ -103,6 +103,11 @@ impl Muxer for MatroskaMuxer {
             let mut dimensions = Vec::new();
             uint(&mut dimensions, 0xb0, u64::from(video.width))?;
             uint(&mut dimensions, 0xba, u64::from(video.height))?;
+            if video.pix_fmt == PixelFormat::Yuv420p10le {
+                let mut colour = Vec::new();
+                uint(&mut colour, 0x55b2, 10)?;
+                element(&mut dimensions, 0x55b0, &colour)?;
+            }
             element(&mut entry, 0xe0, &dimensions)?;
             element(&mut tracks, 0xae, &entry)?;
         }
@@ -171,6 +176,7 @@ impl Muxer for MatroskaMuxer {
 fn video_codec_name(codec: CodecId) -> Result<&'static str> {
     match codec {
         CodecId::Vp8 => Ok("V_VP8"),
+        CodecId::Vp9 => Ok("V_VP9"),
         _ => Err(Error::unsupported(format!("Matroska muxing for {codec}"))),
     }
 }
