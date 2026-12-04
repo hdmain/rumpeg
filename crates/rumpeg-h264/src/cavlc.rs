@@ -220,7 +220,8 @@ fn read_level(r: &mut BitReader<'_>, suffix_length: i32) -> Result<i32> {
     let mut level_prefix = 0u32;
     while r.read_bit()? == 0 {
         level_prefix += 1;
-        if level_prefix > 15 {
+        // Spec allows extended escapes with prefix ≥ 16; cap runaway streams.
+        if level_prefix > 31 {
             return Err(Error::invalid("level_prefix too long"));
         }
     }
@@ -233,11 +234,21 @@ fn read_level(r: &mut BitReader<'_>, suffix_length: i32) -> Result<i32> {
         } else {
             (suffix_length as u32, (14i32) << suffix_length)
         }
+    } else if level_prefix == 15 {
+        // level_prefix == 15: levelCode = (15 << suffixLength) + levelSuffix,
+        // plus an extra +15 when suffixLength == 0 (ITU-T 9.2.2 / JM), so the
+        // effective base is 30 — codes 14..29 already used the prefix-14 path.
+        let base = if suffix_length == 0 {
+            30
+        } else {
+            15i32 << suffix_length
+        };
+        (12, base)
     } else {
-        // level_prefix == 15 escape: levelCode = (15 << suffixLength) + levelSuffix
-        // (ITU-T H.264 9.3.2.1). The old hardcoded base of 30 only matched
-        // suffix_length <= 1 and desynced from the encoder for suffix_length >= 2.
-        (12, 15i32 << suffix_length)
+        // Extended escape (level_prefix ≥ 16): suffix is (prefix − 3) bits.
+        let suffix_size = level_prefix - 3;
+        let base = (15i32 << suffix_length) + ((1i32 << (level_prefix as i32 - 3)) - 4096);
+        (suffix_size, base)
     };
 
     let level_suffix = if level_suffix_size > 0 {
@@ -275,14 +286,27 @@ fn write_level(w: &mut BitWriter, level: i32, suffix_length: i32) {
             w.write_bit(1);
             w.write_bits((level_code - 14) as u32, 4);
         } else {
-            // Escape: level_prefix == 15 with a 12-bit suffix; the decoder
-            // reconstructs level_code as (15 << suffixLength) + suffix, so the
-            // suffix must be level_code - 15 (15 << 0 for suffix_length == 0).
-            for _ in 0..15 {
-                w.write_bit(0);
+            // Escape: level_prefix == 15 with a 12-bit suffix. For
+            // suffix_length == 0 the decoder base is 30 (not 15): codes 14..29
+            // already consumed the prefix-14 + 4-bit-suffix path.
+            let rem = (level_code - 30) as u32;
+            if rem < 4096 {
+                for _ in 0..15 {
+                    w.write_bit(0);
+                }
+                w.write_bit(1);
+                w.write_bits(rem, 12);
+            } else {
+                let mut p = 16u32;
+                while rem > (1u32 << (p - 2)) - 4097 {
+                    p += 1;
+                }
+                for _ in 0..p {
+                    w.write_bit(0);
+                }
+                w.write_bit(1);
+                w.write_bits(rem - ((1 << (p - 3)) - 4096), p - 3);
             }
-            w.write_bit(1);
-            w.write_bits((level_code - 15) as u32, 12);
         }
         return;
     }
@@ -295,13 +319,28 @@ fn write_level(w: &mut BitWriter, level: i32, suffix_length: i32) {
         }
         w.write_bit(1);
         w.write_bits(level_suffix as u32, suffix_length as u32);
-    } else {
+        return;
+    }
+    // Prefix ≥ 15: 12-bit escape, or extended escape when rem does not fit.
+    let base = 15i32 << suffix_length;
+    let rem = (level_code - base) as u32;
+    if rem < 4096 {
         for _ in 0..15 {
             w.write_bit(0);
         }
         w.write_bit(1);
-        w.write_bits((level_code - (15 << suffix_length)) as u32, 12);
+        w.write_bits(rem, 12);
+        return;
     }
+    let mut p = 16u32;
+    while rem > (1u32 << (p - 2)) - 4097 {
+        p += 1;
+    }
+    for _ in 0..p {
+        w.write_bit(0);
+    }
+    w.write_bit(1);
+    w.write_bits(rem - ((1 << (p - 3)) - 4096), p - 3);
 }
 
 fn read_vlc_u8(r: &mut BitReader<'_>, table: &[(u32, u8, u8)]) -> Result<u8> {
@@ -430,6 +469,104 @@ mod tests {
         }
     }
 
+    /// |level| ≥ 16 with suffix_length still 0 hits the prefix-15 escape whose
+    /// base must be 30 (not 15). A wrong base is self-consistent in our codec
+    /// but rejected / misread by rusty_h264 and FFmpeg.
+    #[test]
+    fn large_level_suffix0_escape_matches_rusty() {
+        use rusty_h264_common::BitReader as RustyBitReader;
+        let levels: [i32; 16] = {
+            let mut a = [0; 16];
+            a[0] = 16;
+            a[1] = -17;
+            a[5] = 20;
+            a
+        };
+        for nc in [0, 2, 5] {
+            let mut w = BitWriter::new();
+            cavlc_encode_block(&mut w, nc, &levels, 16).unwrap();
+            w.write_rbsp_trailing_bits();
+            let bytes = w.into_bytes();
+            let mut r = RustyBitReader::new(&bytes);
+            let (out, _) = rusty_h264_common::cavlc::decode_residual_block(&mut r, 16, nc)
+                .unwrap_or_else(|_| panic!("rusty reject nC={nc} levels={levels:?}"));
+            assert_eq!(&out[..], &levels[..], "nC={nc}");
+        }
+    }
+
+    /// Broad bit-exact differential vs rusty encode/decode (catches escape,
+    /// suffix adapt, total_zeros, run_before disagreements).
+    #[test]
+    fn random_blocks_bitexact_with_rusty() {
+        use rusty_h264_common::cavlc::{decode_residual_block, encode_residual_block};
+        use rusty_h264_common::{BitReader as RustyBitReader, BitWriter as RustyWriter};
+
+        let mut state = 0xC0FFEE_u32;
+        let mut next = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state
+        };
+        let mut fails = 0usize;
+        for trial in 0..2000usize {
+            let max_coeff = if next() % 3 == 0 { 15usize } else { 16 };
+            let nc = if max_coeff == 4 {
+                -1
+            } else {
+                (next() % 17) as i32
+            };
+            let mut levels = [0i32; 16];
+            let density = 1 + (next() % 8);
+            for i in 0..max_coeff {
+                if next() % density == 0 {
+                    let mag = 1 + (next() % 64) as i32;
+                    levels[i] = if next() & 1 == 0 { mag } else { -mag };
+                }
+            }
+            // Our encode → rusty decode
+            let mut w = BitWriter::new();
+            let tc = cavlc_encode_block(&mut w, nc, &levels, max_coeff).unwrap();
+            w.write_rbsp_trailing_bits();
+            let ours = w.into_bytes();
+            let mut rr = RustyBitReader::new(&ours);
+            match decode_residual_block(&mut rr, max_coeff, nc) {
+                Ok((out, t)) if t as usize == tc && out[..max_coeff] == levels[..max_coeff] => {}
+                other => {
+                    fails += 1;
+                    if fails <= 8 {
+                        eprintln!(
+                            "ours→rusty FAIL trial={trial} nc={nc} max={max_coeff} levels={:?} got={other:?}",
+                            &levels[..max_coeff]
+                        );
+                        let mut rw = RustyWriter::new();
+                        encode_residual_block(&mut rw, &levels, max_coeff, nc);
+                        rw.rbsp_trailing_bits();
+                        eprintln!("  ours_bytes ={:02x?}", ours);
+                        eprintln!("  rusty_bytes={:02x?}", rw.into_bytes());
+                    }
+                }
+            }
+            // Rusty encode → our decode
+            let mut rw = RustyWriter::new();
+            encode_residual_block(&mut rw, &levels, max_coeff, nc);
+            rw.rbsp_trailing_bits();
+            let rusty_bytes = rw.into_bytes();
+            let mut r = BitReader::new(&rusty_bytes);
+            match cavlc_decode_block(&mut r, nc, max_coeff) {
+                Ok((t, out)) if t == tc && out[..max_coeff] == levels[..max_coeff] => {}
+                other => {
+                    fails += 1;
+                    if fails <= 8 {
+                        eprintln!(
+                            "rusty→ours FAIL trial={trial} nc={nc} max={max_coeff} levels={:?} got={other:?}",
+                            &levels[..max_coeff]
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(fails, 0, "{fails} differential CAVLC failures");
+    }
+
     /// Differential test: bitstreams produced by our CAVLC encoder must be
     /// readable by the spec-conformant VLC tables that the production decoder
     /// (`rusty_h264-decoder`) is built on. The old `COEFF_NC4/NC8 = COEFF_NC2`
@@ -442,23 +579,44 @@ mod tests {
         // (table 3): dense coefficients force large neighbour TotalCoeff.
         let dense: [i32; 16] = [1, -2, 3, -1, 1, 1, -1, 2, -3, 1, -1, 1, 1, -1, 1, -1];
         let sparse: [i32; 16] = [0, 0, 1, -1, 0, 2, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0];
+        let large: [i32; 16] = [17, -9, 4, 0, -3, 12, 0, 1, -1, 0, 0, 8, -6, 2, 0, -1];
+        let ac15_dense: [i32; 16] = {
+            let mut a = [0; 16];
+            for i in 0..15 {
+                a[i] = if i % 3 == 0 { 5 - (i as i32) } else { 0 };
+            }
+            a
+        };
 
-        for nc in [4, 5, 7, 8, 9, 16] {
-            for levels in [dense, sparse] {
+        for nc in [0, 1, 2, 3, 4, 5, 7, 8, 9, 16] {
+            for (levels, max_coeff) in [
+                (&dense[..], 16usize),
+                (&sparse[..], 16),
+                (&large[..], 16),
+                (&ac15_dense[..], 15),
+            ] {
+                let mut packed = [0i32; 16];
+                packed[..max_coeff].copy_from_slice(&levels[..max_coeff]);
                 let mut w = BitWriter::new();
-                cavlc_encode_block(&mut w, nc, &levels, 16).unwrap();
+                cavlc_encode_block(&mut w, nc, &packed, max_coeff).unwrap();
                 w.write_rbsp_trailing_bits();
                 let bytes = w.into_bytes();
 
                 let mut r = RustyBitReader::new(&bytes);
-                let (out, total) = rusty_h264_common::cavlc::decode_residual_block(&mut r, 16, nc)
-                    .expect("spec decoder must accept our bitstream");
+                let (out, total) =
+                    rusty_h264_common::cavlc::decode_residual_block(&mut r, max_coeff, nc)
+                        .unwrap_or_else(|_| {
+                            panic!("spec decoder reject nC={nc} max={max_coeff} levels={packed:?}")
+                        });
                 assert_eq!(
-                    &out[..16],
-                    &levels[..16],
-                    "nC={nc}: spec decoder decoded different coefficients"
+                    &out[..max_coeff],
+                    &packed[..max_coeff],
+                    "nC={nc} max={max_coeff}: spec decoder decoded different coefficients"
                 );
-                assert_eq!(total as usize, levels.iter().filter(|&&v| v != 0).count());
+                assert_eq!(
+                    total as usize,
+                    packed[..max_coeff].iter().filter(|&&v| v != 0).count()
+                );
             }
         }
     }

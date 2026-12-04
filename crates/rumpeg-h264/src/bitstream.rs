@@ -88,6 +88,11 @@ impl<'a> BitReader<'a> {
         self.pos / 8
     }
 
+    /// Absolute bit position from the start of the buffer.
+    pub fn bit_pos(&self) -> usize {
+        self.pos
+    }
+
     pub fn remaining_bytes(&self) -> &'a [u8] {
         let start = self.pos.div_ceil(8);
         if start >= self.data.len() {

@@ -57,7 +57,10 @@ impl Sps {
             log2_max_frame_num_minus4: 0,
             pic_order_cnt_type: 0,
             log2_max_pic_order_cnt_lsb_minus4: 0,
-            max_num_ref_frames: 0,
+            // At least one reference slot so conformant decoders can park the
+            // decoded IDR in the DPB (max_num_ref_frames=0 made rusty_h264 report
+            // Truncated on otherwise-valid CAVLC I_16x16 slices).
+            max_num_ref_frames: 1,
             pic_width_in_mbs_minus1: aw.saturating_sub(1),
             pic_height_in_map_units_minus1: ah.saturating_sub(1),
             frame_mbs_only_flag: true,
@@ -118,7 +121,8 @@ impl Sps {
         if !self.frame_mbs_only_flag {
             w.write_flag(false); // mb_adaptive_frame_field_flag
         }
-        w.write_flag(false); // direct_8x8_inference_flag
+        // Spec: when frame_mbs_only_flag==1, direct_8x8_inference_flag shall be 1.
+        w.write_flag(self.frame_mbs_only_flag); // direct_8x8_inference_flag
         w.write_flag(self.frame_cropping_flag);
         if self.frame_cropping_flag {
             w.write_ue(self.frame_crop_left);

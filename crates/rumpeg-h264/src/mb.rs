@@ -44,6 +44,26 @@ impl NcCache {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn luma_nc_pub(&self, bx: i32, by: i32) -> i32 {
+        self.luma_nc(bx, by)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_luma_pub(&mut self, bx: i32, by: i32, tc: usize) {
+        self.set_luma(bx, by, tc);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn chroma_nc_pub(&self, plane: usize, bx: i32, by: i32) -> i32 {
+        self.chroma_nc(plane, bx, by)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_chroma_pub(&mut self, plane: usize, bx: i32, by: i32, tc: usize) {
+        self.set_chroma(plane, bx, by, tc);
+    }
+
     fn luma_nc(&self, bx: i32, by: i32) -> i32 {
         let w = (self.mb_w * 4) as i32;
         let left = if bx > 0 {
@@ -199,9 +219,13 @@ fn encode_i16x16_dc_mb_typed(
     in_p_slice: bool,
 ) -> Result<()> {
     let pred_mode: u8 = 2; // DC
-    let cbp_chroma: u32 = 2;
-    let cbp_luma: u32 = 15;
-    let i_mb_type = 1 + u32::from(pred_mode) + 4 * cbp_chroma + 12;
+    // Probe residuals to choose a real CodedBlockPattern. Always advertising
+    // cbp_luma=15 / cbp_chroma=2 made us emit empty AC/chroma syntax that
+    // FFmpeg/rusty_h264 rejected (total_coeff=-1 / Truncated) even though our
+    // own BaselineIntraDecoder accepted the stream.
+    let (cbp_luma, cbp_chroma) = probe_i16x16_cbp(frame, mb_x, mb_y, pred_mode, 0, qp)?;
+    let i_mb_type =
+        1 + u32::from(pred_mode) + 4 * cbp_chroma + if cbp_luma != 0 { 12 } else { 0 };
     let mb_type = if in_p_slice { 5 + i_mb_type } else { i_mb_type };
     w.write_ue(mb_type);
     w.write_ue(0); // chroma DC pred
@@ -220,6 +244,120 @@ fn encode_i16x16_dc_mb_typed(
         qp,
         qp_chroma(qp),
     )
+}
+
+/// Quantize luma/chroma residuals without writing bits; return (cbp_luma, cbp_chroma)
+/// where cbp_luma is 0 or 15 and cbp_chroma is 0 (none), 1 (DC only), or 2 (DC+AC).
+fn probe_i16x16_cbp(
+    frame: &Yuv420Planar,
+    mb_x: u32,
+    mb_y: u32,
+    pred_mode: u8,
+    chroma_mode: u8,
+    qp: i32,
+) -> Result<(u32, u32)> {
+    let qp_y = qp;
+    let qp_c = qp_chroma(qp);
+    let (above, left, above_left) = luma_neighbors(frame, mb_x, mb_y);
+    let mut pred = [0u8; 256];
+    pred_luma_16x16(
+        pred_mode,
+        &mut pred,
+        above.as_ref(),
+        left.as_ref(),
+        above_left,
+    );
+    let stride = frame.width as usize;
+    let origin = (mb_y * 16 * frame.width + mb_x * 16) as usize;
+    let mf = forward_quant_4x4(qp_y);
+    let qbits = forward_quant_shift(qp_y);
+    let f = 1 << (qbits - 1);
+    let mut luma_ac = false;
+    for blk in 0..16 {
+        let bx = (blk % 4) * 4;
+        let by = (blk / 4) * 4;
+        let mut block = [0i32; 16];
+        for row in 0..4 {
+            for col in 0..4 {
+                let src = i32::from(frame.y[origin + (by + row) * stride + (bx + col)]);
+                let p = i32::from(pred[(by + row) * 16 + (bx + col)]);
+                block[row * 4 + col] = src - p;
+            }
+        }
+        dct4x4(&mut block);
+        for i in 1..16 {
+            let q = (block[i].abs() * mf[i] + f) >> qbits;
+            if q != 0 {
+                luma_ac = true;
+                break;
+            }
+        }
+        if luma_ac {
+            break;
+        }
+    }
+
+    let mut chroma_dc = false;
+    let mut chroma_ac = false;
+    let mf_c = forward_quant_4x4(qp_c);
+    let qbits_c = forward_quant_shift(qp_c);
+    let f_c = 1 << (qbits_c - 1);
+    let cstride = (frame.width / 2) as usize;
+    let corigin = (mb_y * 8 * (frame.width / 2) + mb_x * 8) as usize;
+    for plane in 0..2 {
+        let (above_c, left_c, above_left_c) = chroma_neighbors(frame, mb_x, mb_y, plane);
+        let mut cpred = [0u8; 64];
+        pred_chroma_8x8(
+            chroma_mode,
+            &mut cpred,
+            above_c.as_ref(),
+            left_c.as_ref(),
+            above_left_c,
+        );
+        let plane_data = if plane == 0 { &frame.u } else { &frame.v };
+        let mut dc_raw = [0i32; 4];
+        for blk in 0..4 {
+            let bx = (blk % 2) * 4;
+            let by = (blk / 2) * 4;
+            let mut block = [0i32; 16];
+            for row in 0..4 {
+                for col in 0..4 {
+                    let src = i32::from(plane_data[corigin + (by + row) * cstride + (bx + col)]);
+                    let p = i32::from(cpred[(by + row) * 8 + (bx + col)]);
+                    block[row * 4 + col] = src - p;
+                }
+            }
+            dct4x4(&mut block);
+            dc_raw[blk] = block[0];
+            for i in 1..16 {
+                let q = (block[i].abs() * mf_c[i] + f_c) >> qbits_c;
+                if q != 0 {
+                    chroma_ac = true;
+                }
+            }
+        }
+        let mut dc_h = dc_raw;
+        hadamard2x2(&mut dc_h);
+        let mf0 = mf_c[0];
+        let qbits_dc = qbits_c + 1;
+        let f_dc = 1 << (qbits_dc - 1);
+        for &v in &dc_h {
+            let q = (v.abs() * mf0 + f_dc) >> qbits_dc;
+            if q != 0 {
+                chroma_dc = true;
+            }
+        }
+    }
+
+    let cbp_luma = if luma_ac { 15 } else { 0 };
+    let cbp_chroma = if chroma_ac {
+        2
+    } else if chroma_dc {
+        1
+    } else {
+        0
+    };
+    Ok((cbp_luma, cbp_chroma))
 }
 
 /// Sum of absolute differences for one luma macroblock vs a reference frame.
@@ -362,13 +500,14 @@ fn decode_i16x16(
             for j in 1..16 {
                 block[j] = ac[j];
             }
-            nc.set_luma(bx, by, tc_ac + usize::from(dc_val != 0));
+            // Match rusty_h264 / FFmpeg: nnz for Intra16 neighbours is AC TotalCoeff only.
+            nc.set_luma(bx, by, tc_ac);
             tc_ac
         } else {
-            nc.set_luma(bx, by, usize::from(dc_val != 0));
+            nc.set_luma(bx, by, 0);
             0
         };
-        let _ = tc;
+        let _ = (tc, dc_val);
         // Dequant AC only — DC was already inverse-quantized via Hadamard path.
         for j in 1..16 {
             block[j] *= scale[j];
@@ -377,8 +516,6 @@ fn decode_i16x16(
         idct4x4(&mut block);
         residuals[blk] = block;
     }
-    // Fix: for Intra16 DC, TotalCoeff for neighbours includes DC — JM stores TotalCoeff of AC+DC.
-    // Our set_luma above already approximates.
 
     // Reconstruct luma
     let stride = frame.width as usize;
@@ -498,7 +635,8 @@ fn encode_i16x16(
         } else {
             0
         };
-        nc.set_luma(bx, by, tc + usize::from(dc_recon[blk] != 0));
+        // Match rusty_h264 / FFmpeg: nnz for Intra16 neighbours is AC TotalCoeff only.
+        nc.set_luma(bx, by, tc);
 
         let mut block = [0i32; 16];
         for j in 1..16 {
@@ -573,12 +711,13 @@ fn decode_chroma(
                 for j in 1..16 {
                     block[j] = ac[j];
                 }
-                nc.set_chroma(plane, cx, cy, tc_ac + usize::from(dc_val != 0));
+                nc.set_chroma(plane, cx, cy, tc_ac);
                 tc_ac
             } else {
-                nc.set_chroma(plane, cx, cy, usize::from(dc_val != 0));
+                nc.set_chroma(plane, cx, cy, 0);
                 0
             };
+            let _ = dc_val;
             let _ = tc;
             for j in 1..16 {
                 block[j] *= scale[j];
@@ -701,10 +840,10 @@ fn encode_chroma(
                     ac15[i] = ac_zz[i + 1];
                 }
                 let tc = cavlc_encode_block(w, n_c, &ac15, 15)?;
-                nc.set_chroma(plane, cx, cy, tc + usize::from(dc_recon[blk] != 0));
+                nc.set_chroma(plane, cx, cy, tc);
                 tc
             } else {
-                nc.set_chroma(plane, cx, cy, usize::from(dc_recon[blk] != 0));
+                nc.set_chroma(plane, cx, cy, 0);
                 0
             };
             let _ = tc;
