@@ -219,13 +219,12 @@ fn encode_i16x16_dc_mb_typed(
     in_p_slice: bool,
 ) -> Result<()> {
     let pred_mode: u8 = 2; // DC
-    // Probe residuals to choose a real CodedBlockPattern. Always advertising
-    // cbp_luma=15 / cbp_chroma=2 made us emit empty AC/chroma syntax that
-    // FFmpeg/rusty_h264 rejected (total_coeff=-1 / Truncated) even though our
-    // own BaselineIntraDecoder accepted the stream.
+                           // Probe residuals to choose a real CodedBlockPattern. Always advertising
+                           // cbp_luma=15 / cbp_chroma=2 made us emit empty AC/chroma syntax that
+                           // FFmpeg/rusty_h264 rejected (total_coeff=-1 / Truncated) even though our
+                           // own BaselineIntraDecoder accepted the stream.
     let (cbp_luma, cbp_chroma) = probe_i16x16_cbp(frame, mb_x, mb_y, pred_mode, 0, qp)?;
-    let i_mb_type =
-        1 + u32::from(pred_mode) + 4 * cbp_chroma + if cbp_luma != 0 { 12 } else { 0 };
+    let i_mb_type = 1 + u32::from(pred_mode) + 4 * cbp_chroma + if cbp_luma != 0 { 12 } else { 0 };
     let mb_type = if in_p_slice { 5 + i_mb_type } else { i_mb_type };
     w.write_ue(mb_type);
     w.write_ue(0); // chroma DC pred

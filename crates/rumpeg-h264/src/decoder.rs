@@ -177,8 +177,8 @@ mod tests {
         use crate::slice::{parse_slice_header, write_idr_slice_header, SliceHeader};
         use crate::sps::Sps;
         use crate::yuv::Yuv420Planar;
-        use rusty_h264_common::BitReader as RustyBitReader;
         use rusty_h264_common::cavlc::decode_residual_block;
+        use rusty_h264_common::BitReader as RustyBitReader;
 
         let mut src = Yuv420Planar::zeroed(16, 16);
         for y in src.y.iter_mut() {
@@ -203,7 +203,7 @@ mod tests {
         encode_i16x16_dc_mb(&mut w, &mut working, &mut nc, 0, 0, 28).unwrap();
         w.write_rbsp_trailing_bits();
         let rbsp = w.into_bytes();
-        eprintln!("rbsp len={} {:02x?}", rbsp.len(), &rbsp);
+        eprintln!("rbsp len={} {rbsp:02x?}", rbsp.len());
 
         let mut r = BitReader::new(&rbsp);
         let parsed = parse_slice_header(&mut r, &sps, &pps, true).unwrap();
@@ -289,7 +289,11 @@ mod tests {
             "rusty-mb mb_type={mb_type} chroma={chroma} mb_qp={mb_qp} residual_bit={}",
             hr.bit_pos()
         );
-        assert_eq!(hr.bit_pos(), residual_bit, "header bit alignment vs our parser");
+        assert_eq!(
+            hr.bit_pos(),
+            residual_bit,
+            "header bit alignment vs our parser"
+        );
 
         // Full annexb through rusty
         let mut enc = Encoder::with_mode(16, 16, IntraMode::I16x16Cavlc).unwrap();
@@ -329,10 +333,10 @@ mod tests {
             } {
                 for seed in 0..80i32 {
                     let mut levels = [0i32; 16];
-                    for i in 0..max_coeff {
-                        let v = ((seed * 19 + i as i32 * 7 + nc) % 23) - 11;
+                    for (i, slot) in levels.iter_mut().enumerate().take(max_coeff) {
+                        let v = ((seed * 19 + i as i32 * 7 + *nc) % 23) - 11;
                         if v.abs() <= 3 || (seed + i as i32) % 2 == 0 {
-                            levels[i] = v;
+                            *slot = v;
                         }
                     }
                     let mut ours = BitWriter::new();
@@ -357,7 +361,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(mismatches, 0, "{mismatches} bitexact CAVLC mismatches vs rusty");
+        assert_eq!(
+            mismatches, 0,
+            "{mismatches} bitexact CAVLC mismatches vs rusty"
+        );
     }
 
     /// Walk a failing multi-MB stream with rusty's residual decoder using our
@@ -413,8 +420,8 @@ mod tests {
         let _ = parse_slice_header(&mut hdr_r, &sps, &pps, true).unwrap();
         let residual_start = hdr_r.bit_pos();
 
-        let mb_w = (w / 16) as u32;
-        let mb_h = (h / 16) as u32;
+        let mb_w = w / 16;
+        let mb_h = h / 16;
         let mut nc = NcCache::new(mb_w, mb_h);
         let mut rr = RustyBitReader::new(&rbsp);
         for _ in 0..residual_start {
@@ -500,9 +507,9 @@ mod tests {
                         }
                         let cx0 = (mb_x * 2) as i32;
                         let cy0 = (mb_y * 2) as i32;
-                        for blk in 0..4 {
-                            let cx = cx0 + (blk % 2) as i32;
-                            let cy = cy0 + (blk / 2) as i32;
+                        for blk in 0..4i32 {
+                            let cx = cx0 + (blk % 2);
+                            let cy = cy0 + (blk / 2);
                             let n_c = nc.chroma_nc_pub(plane, cx, cy);
                             let tc = if cbp_chroma == 2 {
                                 match decode_residual_block(&mut rr, 15, n_c) {
