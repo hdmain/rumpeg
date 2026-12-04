@@ -175,3 +175,34 @@ fn vp9_decodes_10_bit_libvpx_matroska() {
         assert_eq!(&frame.plane(plane).unwrap()[..2], &expected.to_le_bytes());
     }
 }
+
+#[test]
+fn av1_roundtrip() {
+    mux_roundtrip(CodecId::Av1);
+}
+
+#[test]
+fn av1_decodes_libaom_webm() {
+    // libaom-av1, testsrc2=size=32x32:rate=25, three frames with a key interval of twelve.
+    decode_fixture(CodecId::Av1, include_bytes!("fixtures/av1.webm"));
+}
+
+#[test]
+fn av1_decodes_10_bit_libaom_matroska() {
+    // libaom-av1, lossless, luma = 257 + x + y, U = 511, V = 513.
+    let data = include_bytes!("fixtures/av1-10bit.mkv");
+    decode_fixture(CodecId::Av1, data);
+    let mut demux = FormatContext::open_io(MediaIo::from_bytes(data.to_vec())).unwrap();
+    let params = &demux.streams()[0].codec_params;
+    assert_eq!(params.extradata.first(), Some(&0x81));
+    let mut decoder = codec::open_decoder(params).unwrap();
+    let frames = decoder.decode(&demux.read_packet().unwrap()).unwrap();
+    let Frame::Video(frame) = &frames[0] else {
+        panic!("expected video")
+    };
+    assert_eq!(frame.format, PixelFormat::Yuv420p10le);
+    assert_eq!(frame.strides, [64, 32, 32]);
+    for (plane, expected) in [(0, 257u16), (1, 511), (2, 513)] {
+        assert_eq!(&frame.plane(plane).unwrap()[..2], &expected.to_le_bytes());
+    }
+}

@@ -115,6 +115,13 @@ impl Registry {
                 kind: CodecKind::Both,
             },
             CodecDescriptor {
+                id: CodecId::Av1,
+                name: "av1",
+                long_name: "Alliance for Open Media AV1",
+                media_type: MediaType::Video,
+                kind: CodecKind::Both,
+            },
+            CodecDescriptor {
                 id: CodecId::Flac,
                 name: "flac",
                 long_name: "FLAC (claxon decode + flacenc encode)",

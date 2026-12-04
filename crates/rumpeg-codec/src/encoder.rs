@@ -1,6 +1,7 @@
 //! Encoder trait and context.
 
 use crate::aac::AacEncoderCodec;
+use crate::av1::Av1Encoder;
 use crate::flac::FlacEncoder;
 use crate::h264::H264Encoder;
 use crate::hevc::HevcEncoder;
@@ -50,6 +51,11 @@ impl EncoderContext {
             CodecId::RawVideo => Box::new(RawVideoEncoder::new(&params)?),
             CodecId::Vp8 => Box::new(Vp8Encoder::new(&params)?),
             CodecId::Vp9 => Box::new(Vp9EncoderCodec::new(&params)?),
+            CodecId::Av1 => {
+                let encoder = Av1Encoder::new(&params)?;
+                params.extradata = encoder.extradata();
+                Box::new(encoder)
+            }
             CodecId::H264 => {
                 let enc = H264Encoder::new(&params)?;
                 if let Ok(extra) = enc.extradata() {

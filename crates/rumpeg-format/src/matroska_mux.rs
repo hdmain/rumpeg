@@ -33,6 +33,13 @@ impl Muxer for MatroskaMuxer {
             ));
         }
         video_codec_name(params.codec_id)?;
+        if params.codec_id == CodecId::Av1
+            && (params.extradata.len() < 4 || params.extradata[0] != 0x81)
+        {
+            return Err(Error::invalid_data(
+                "Matroska AV1 requires a codec configuration record",
+            ));
+        }
         let video = params
             .video()
             .ok_or_else(|| Error::invalid_data("missing video parameters"))?;
@@ -177,6 +184,7 @@ fn video_codec_name(codec: CodecId) -> Result<&'static str> {
     match codec {
         CodecId::Vp8 => Ok("V_VP8"),
         CodecId::Vp9 => Ok("V_VP9"),
+        CodecId::Av1 => Ok("V_AV1"),
         _ => Err(Error::unsupported(format!("Matroska muxing for {codec}"))),
     }
 }

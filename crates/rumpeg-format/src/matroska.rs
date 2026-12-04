@@ -100,7 +100,7 @@ impl Demuxer for MatroskaDemuxer {
             if frame.is_invisible
                 && !matches!(
                     self.streams[stream_index].codec_params.codec_id,
-                    CodecId::Vp8 | CodecId::Vp9
+                    CodecId::Vp8 | CodecId::Vp9 | CodecId::Av1
                 )
             {
                 continue;
@@ -142,7 +142,7 @@ fn track_to_codec_params(track: &TrackEntry) -> Option<CodecParams> {
                         mapped,
                         video.colour().and_then(|colour| colour.bits_per_channel()),
                     ) {
-                        (CodecId::Vp9, Some(10)) => PixelFormat::Yuv420p10le,
+                        (CodecId::Vp9 | CodecId::Av1, Some(10)) => PixelFormat::Yuv420p10le,
                         _ => PixelFormat::Yuv420p,
                     },
                     width: video.pixel_width().get() as u32,
@@ -156,7 +156,10 @@ fn track_to_codec_params(track: &TrackEntry) -> Option<CodecParams> {
                     sample_aspect_ratio: Rational::one(),
                 },
             );
-            if matches!(mapped, CodecId::H264 | CodecId::Hevc | CodecId::Vp9) {
+            if matches!(
+                mapped,
+                CodecId::H264 | CodecId::Hevc | CodecId::Vp9 | CodecId::Av1
+            ) {
                 if let Some(priv_data) = track.codec_private() {
                     params.extradata = priv_data.to_vec();
                 }

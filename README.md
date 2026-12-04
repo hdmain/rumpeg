@@ -19,7 +19,7 @@ Rumpeg is designed first as a **library crate**: use it directly from Rust proje
 |-------|-----------------|------|
 | `rumpeg-util` | libavutil | Buffers, packets, frames, formats, time bases |
 | `rumpeg-h264` | (OpenH264 analogue) | H.264: CABAC/CAVLC decode + native Intra/P helpers |
-| `rumpeg-codec` | libavcodec | Registry + PCM / H.264 / HEVC / VP8 / VP9 / FLAC / Opus / AAC / MP3 / JPEG / PNG |
+| `rumpeg-codec` | libavcodec | Registry + PCM / H.264 / HEVC / VP8 / VP9 / AV1 / FLAC / Opus / AAC / MP3 / JPEG / PNG |
 | `rumpeg-format` | libavformat | Probe, demux, mux (WAV, MP4, MKV/WebM, MPEG-TS, Annex-B, image2) |
 | `rumpeg-scale` | libswscale | Pixel format conversion & scaling |
 | `rumpeg-resample` | libswresample | Sample format / rate / channel conversion |
@@ -125,6 +125,7 @@ cargo run -p rumpeg-cli -- convert -i input.mp4 -o thumb.jpg --frames 1 --vf sca
 cargo run -p rumpeg-cli -- convert -i input.mp4 -o out.mp4 --fps 24 --crf 28
 cargo run -p rumpeg-cli -- convert -i input.wav -o out.wav --ar 16000 --sample-fmt s16
 cargo run -p rumpeg-cli -- convert -i in.mp4 -o out.mp4 -c copy
+cargo run -p rumpeg-cli -- convert -i in.mp4 -o out.webm --c:v av1
 cargo run -p rumpeg-cli -- convert -i in.mp4 -o out.wav --map 0:a:0 -c:a pcm_s16le
 cargo run -p rumpeg-cli -- codecs
 cargo run -p rumpeg-cli -- formats
@@ -144,7 +145,7 @@ Useful convert knobs: `--map`, `-c` / `--c:v` / `--c:a` (including `copy`), `--f
 
 **Containers (mux)**
 - WAV, MP4 (`avc1` H.264 or `hev1` HEVC + optional AAC), raw Annex-B HEVC, image2 (JPEG/PNG)
-- Matroska / WebM (VP8 and VP9 video)
+- Matroska / WebM (VP8, VP9, and AV1 video)
 - MPEG-TS mux: **not implemented**
 
 **Video codecs**
@@ -154,7 +155,7 @@ Useful convert knobs: `--map`, `-c` / `--c:v` / `--c:a` (including `copy`), `--f
 | HEVC | yes (`rusty_h265`, progressive 8-bit 4:2:0) | pure-Rust I/P + QP/ABR (`oxideav-h265`) |
 | VP9 | yes (8-bit and 10-bit 4:2:0 via `rusty_vp9`) | yes (8-bit 4:2:0, I/P) |
 | VP8 | yes (8-bit 4:2:0, including interframes) | yes (I/P, fixed quantizer) |
-| AV1 | **no** (not registered; `rav1d` has C-ABI only) | no |
+| AV1 | yes (`rusty_av1d`, including 10-bit 4:2:0) | yes (`rav1e`, 8-bit 4:2:0) |
 | JPEG / PNG | yes | yes |
 
 **Audio codecs**
@@ -179,7 +180,7 @@ rumpeg convert -i input.mp4 -o rendered.mp4 --vf scale=1280:-2 \
 Overlay times are seconds on the input video timeline; positions are pixels from the top-left. `kind=image` uses `path=...`, with optional `opacity=0..255`; `kind=text` supports a built-in 5×7 uppercase/digit font; `kind=rect` uses `width`, `height`, and `color` (`#RRGGBB` or `#RRGGBBAA`). The library exposes `rumpeg::filter::OverlayElement` and `Graph::add_overlay` for the same operations.
 
 **Honest gaps**
-- No AV1 registration
+- AV1 encoding is 8-bit. AV1 12-bit and 10-bit formats other than 4:2:0 are unsupported for decoding. Both AV1 backends build with their optional assembly disabled.
 - VP9 encoding is 8-bit. VP9 12-bit and 10-bit 4:2:2 / 4:4:4 decoding are unsupported.
 - No 2-pass / full VBV model on the default encoder
 - Matroska / WebM muxing is video-only and writes files without a seek index or segment duration. CLI transcodes to these containers emit video only.

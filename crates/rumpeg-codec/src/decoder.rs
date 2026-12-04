@@ -1,6 +1,7 @@
 //! Decoder trait and context.
 
 use crate::aac::AacDecoderCodec;
+use crate::av1::Av1Decoder;
 use crate::flac::FlacDecoder;
 use crate::h264::H264Decoder;
 use crate::hevc::HevcDecoder;
@@ -51,6 +52,7 @@ impl DecoderContext {
             CodecId::Hevc => Box::new(HevcDecoder::new(params)?),
             CodecId::Vp8 => Box::new(Vp8Decoder::default()),
             CodecId::Vp9 => Box::new(Vp9DecoderCodec::new(params)?),
+            CodecId::Av1 => Box::new(Av1Decoder::new(params)?),
             CodecId::Flac => Box::new(FlacDecoder::new(params)?),
             CodecId::Mp3 => Box::new(Mp3DecoderCodec::new(params)?),
             CodecId::Aac => Box::new(AacDecoderCodec::new(params)?),
