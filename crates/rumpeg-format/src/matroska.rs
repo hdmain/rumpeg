@@ -94,12 +94,14 @@ impl Demuxer for MatroskaDemuxer {
             if !ok {
                 return Err(Error::Eof);
             }
-            if frame.is_invisible {
-                continue;
-            }
             let Some(&stream_index) = self.track_to_stream.get(&frame.track) else {
                 continue;
             };
+            if frame.is_invisible
+                && self.streams[stream_index].codec_params.codec_id != CodecId::Vp8
+            {
+                continue;
+            }
             let mut pkt = Packet::new(Buffer::from_vec(frame.data.clone()));
             pkt.stream_index = stream_index;
             let pts = i64::try_from(frame.timestamp).unwrap_or(i64::MAX);
@@ -136,7 +138,12 @@ fn track_to_codec_params(track: &TrackEntry) -> Option<CodecParams> {
                     pix_fmt: PixelFormat::Yuv420p,
                     width: video.pixel_width().get() as u32,
                     height: video.pixel_height().get() as u32,
-                    frame_rate: Rational::new(25, 1),
+                    frame_rate: track
+                        .default_duration()
+                        .and_then(|duration| i32::try_from(duration.get()).ok())
+                        .map_or(Rational::new(25, 1), |duration| {
+                            Rational::new(1_000_000_000, duration).reduce()
+                        }),
                     sample_aspect_ratio: Rational::one(),
                 },
             );

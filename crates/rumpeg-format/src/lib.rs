@@ -9,6 +9,7 @@ pub mod hevcraw;
 pub mod image2;
 pub mod io;
 pub mod matroska;
+mod matroska_mux;
 pub mod mp4;
 pub mod mpegts;
 pub mod muxer;

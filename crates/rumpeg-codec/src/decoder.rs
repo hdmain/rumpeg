@@ -10,6 +10,7 @@ use crate::opus::OpusDecoderCodec;
 use crate::pcm::PcmDecoder;
 use crate::png_dec::PngDecoderCodec;
 use crate::rawvideo::RawVideoDecoder;
+use crate::vp8::Vp8Decoder;
 use crate::vp9::Vp9DecoderCodec;
 use rumpeg_util::{CodecId, CodecParams, Error, Frame, Packet, Result};
 
@@ -48,6 +49,7 @@ impl DecoderContext {
             CodecId::RawVideo => Box::new(RawVideoDecoder::new(params)?),
             CodecId::H264 => Box::new(H264Decoder::new(params)?),
             CodecId::Hevc => Box::new(HevcDecoder::new(params)?),
+            CodecId::Vp8 => Box::new(Vp8Decoder::default()),
             CodecId::Vp9 => Box::new(Vp9DecoderCodec::new(params)?),
             CodecId::Flac => Box::new(FlacDecoder::new(params)?),
             CodecId::Mp3 => Box::new(Mp3DecoderCodec::new(params)?),

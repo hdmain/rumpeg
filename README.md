@@ -19,7 +19,7 @@ Rumpeg is designed first as a **library crate**: use it directly from Rust proje
 |-------|-----------------|------|
 | `rumpeg-util` | libavutil | Buffers, packets, frames, formats, time bases |
 | `rumpeg-h264` | (OpenH264 analogue) | H.264: CABAC/CAVLC decode + native Intra/P helpers |
-| `rumpeg-codec` | libavcodec | Registry + PCM / H.264 / HEVC / VP9 / FLAC / Opus / AAC / MP3 / JPEG / PNG |
+| `rumpeg-codec` | libavcodec | Registry + PCM / H.264 / HEVC / VP8 / VP9 / FLAC / Opus / AAC / MP3 / JPEG / PNG |
 | `rumpeg-format` | libavformat | Probe, demux, mux (WAV, MP4, MKV/WebM, MPEG-TS, Annex-B, image2) |
 | `rumpeg-scale` | libswscale | Pixel format conversion & scaling |
 | `rumpeg-resample` | libswresample | Sample format / rate / channel conversion |
@@ -144,7 +144,8 @@ Useful convert knobs: `--map`, `-c` / `--c:v` / `--c:a` (including `copy`), `--f
 
 **Containers (mux)**
 - WAV, MP4 (`avc1` H.264 or `hev1` HEVC + optional AAC), raw Annex-B HEVC, image2 (JPEG/PNG)
-- MKV / WebM / MPEG-TS mux: **not implemented** (demux only)
+- Matroska / WebM (VP8 video)
+- MPEG-TS mux: **not implemented**
 
 **Video codecs**
 | Codec | Decode | Encode |
@@ -152,7 +153,7 @@ Useful convert knobs: `--map`, `-c` / `--c:v` / `--c:a` (including `copy`), `--f
 | H.264 | yes (CABAC+CAVLC) | rusty_h264 ME/CABAC/ABR (default); optional libx264 / NVENC; `native` Intra+P |
 | HEVC | yes (`rusty_h265`, progressive 8-bit 4:2:0) | pure-Rust I/P + QP/ABR (`oxideav-h265`) |
 | VP9 | yes (`rusty_vp9`) | no |
-| VP8 | **no** (not registered) | no |
+| VP8 | yes (8-bit 4:2:0, including interframes) | yes (I/P, fixed quantizer) |
 | AV1 | **no** (not registered; `rav1d` has C-ABI only) | no |
 | JPEG / PNG | yes | yes |
 
@@ -178,9 +179,9 @@ rumpeg convert -i input.mp4 -o rendered.mp4 --vf scale=1280:-2 \
 Overlay times are seconds on the input video timeline; positions are pixels from the top-left. `kind=image` uses `path=...`, with optional `opacity=0..255`; `kind=text` supports a built-in 5×7 uppercase/digit font; `kind=rect` uses `width`, `height`, and `color` (`#RRGGBB` or `#RRGGBBAA`). The library exposes `rumpeg::filter::OverlayElement` and `Graph::add_overlay` for the same operations.
 
 **Honest gaps**
-- No AV1 / VP8 registration until a clean pure-Rust decode wrap exists
+- No AV1 registration
 - No 2-pass / full VBV model on the default encoder
-- No MKV/TS mux
+- Matroska / WebM muxing is video-only and writes files without a seek index or segment duration. CLI transcodes to these containers emit video only.
 - MPEG-TS: single-packet PSI only (no multi-section reassembly yet)
 - Exotic chroma / MBAFF out of scope
 - Audio bitrate knobs are accepted but not deeply applied beyond PCM paths

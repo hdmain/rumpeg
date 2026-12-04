@@ -101,6 +101,13 @@ impl Registry {
                 kind: CodecKind::Both,
             },
             CodecDescriptor {
+                id: CodecId::Vp8,
+                name: "vp8",
+                long_name: "VP8",
+                media_type: MediaType::Video,
+                kind: CodecKind::Both,
+            },
+            CodecDescriptor {
                 id: CodecId::Vp9,
                 name: "vp9",
                 long_name: "VP9 (pure-Rust rusty_vp9 decode)",

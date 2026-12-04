@@ -1,7 +1,7 @@
 //! Codec framework — Rumpeg's `libavcodec` counterpart.
 //!
 //! Provides decoder/encoder traits, a codec registry, and built-in PCM /
-//! rawvideo / H.264 / HEVC / VP9 / FLAC / Opus / AAC / MP3 / JPEG / PNG codecs.
+//! rawvideo / H.264 / HEVC / VP8 / VP9 / FLAC / Opus / AAC / MP3 / JPEG / PNG codecs.
 //! The send/receive API mirrors FFmpeg's `avcodec_send_packet` /
 //! `avcodec_receive_frame` model.
 //!
@@ -26,6 +26,7 @@ pub mod png;
 pub mod png_dec;
 pub mod rawvideo;
 pub mod registry;
+mod vp8;
 pub mod vp9;
 
 pub use decoder::{Decoder, DecoderContext};

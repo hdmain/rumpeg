@@ -10,6 +10,7 @@ use crate::opus::OpusEncoderCodec;
 use crate::pcm::PcmEncoder;
 use crate::png::PngEncoderCodec;
 use crate::rawvideo::RawVideoEncoder;
+use crate::vp8::Vp8Encoder;
 use rumpeg_util::{CodecId, CodecParams, Error, Frame, Packet, Result};
 
 /// Trait implemented by all encoders.
@@ -46,6 +47,7 @@ impl EncoderContext {
             | CodecId::PcmF32Le
             | CodecId::PcmU8 => Box::new(PcmEncoder::new(&params)?),
             CodecId::RawVideo => Box::new(RawVideoEncoder::new(&params)?),
+            CodecId::Vp8 => Box::new(Vp8Encoder::new(&params)?),
             CodecId::H264 => {
                 let enc = H264Encoder::new(&params)?;
                 if let Ok(extra) = enc.extradata() {

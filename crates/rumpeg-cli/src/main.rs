@@ -175,6 +175,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("Muxers:");
             println!("  wav");
             println!("  mp4");
+            println!("  matroska / webm (video)");
             println!("  hevc");
             println!("  image2 (jpg/jpeg/png)");
             Ok(())
@@ -447,7 +448,15 @@ fn cmd_convert(
         || codec_video.is_some_and(|c| {
             matches!(
                 c.to_ascii_lowercase().as_str(),
-                "hevc" | "h265" | "h264" | "libx264" | "h264_nvenc" | "nvenc" | "native" | "x264"
+                "vp8"
+                    | "hevc"
+                    | "h265"
+                    | "h264"
+                    | "libx264"
+                    | "h264_nvenc"
+                    | "nvenc"
+                    | "native"
+                    | "x264"
             )
         });
 
@@ -473,7 +482,8 @@ fn cmd_convert(
         || frames.is_some()
         || video_filter.is_some()
         || reencode_video
-        || is_mp4_output(output);
+        || is_mp4_output(output)
+        || is_matroska_output(output);
     if prefer_video {
         let frame_limit = frames.or(if still { Some(1) } else { None });
         return try_convert_video(
@@ -527,6 +537,16 @@ fn cmd_convert(
         codec_audio.or(codec),
         bit_rate_audio,
     )
+}
+
+fn is_matroska_output(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["mkv", "matroska", "webm"]
+                .iter()
+                .any(|name| ext.eq_ignore_ascii_case(name))
+        })
 }
 
 fn is_mp4_output(path: &Path) -> bool {
@@ -708,7 +728,10 @@ fn try_convert_video(
         )
     } else if let Some(name) = codec_name.filter(|c| !is_copy_codec(c)) {
         let mut video = in_stream.codec_params.video().cloned().unwrap_or_default();
-        if matches!(parse_video_codec_name(name)?, CodecId::H264 | CodecId::Hevc) {
+        if matches!(
+            parse_video_codec_name(name)?,
+            CodecId::H264 | CodecId::Hevc | CodecId::Vp8
+        ) {
             video.pix_fmt = PixelFormat::Yuv420p;
         }
         let mut p = CodecParams::video_codec(parse_video_codec_name(name)?, video);
@@ -720,7 +743,9 @@ fn try_convert_video(
             output.extension().and_then(|e| e.to_str()),
             Some("hevc" | "h265" | "265")
         );
-        let codec_id = if raw_hevc {
+        let codec_id = if is_matroska_output(output) {
+            CodecId::Vp8
+        } else if raw_hevc {
             CodecId::Hevc
         } else if is_mp4_output(output)
             || matches!(
@@ -736,7 +761,7 @@ fn try_convert_video(
         } else {
             in_stream.codec_params.codec_id
         };
-        if matches!(codec_id, CodecId::H264 | CodecId::Hevc) {
+        if matches!(codec_id, CodecId::H264 | CodecId::Hevc | CodecId::Vp8) {
             video.pix_fmt = PixelFormat::Yuv420p;
         }
         CodecParams::video_codec(codec_id, video)
@@ -796,6 +821,16 @@ fn try_convert_video(
     let mut muxer = format::open_output(output, format_hint)?;
     let target_video = out_params.video().cloned();
     let out_v = muxer.add_stream(out_params)?;
+    let output_time_base = muxer.streams()[out_v].time_base;
+    let video_time_base = graph
+        .target_fps()
+        .map_or(in_stream.time_base, |fps| Rational::new(1, fps as i32));
+    let timestamp_for_output = |mut frame: Frame| {
+        if is_matroska_output(output) {
+            frame.set_pts(frame.pts().rescale(video_time_base, output_time_base));
+        }
+        frame
+    };
 
     let mut audio_encoder = None;
     let mut out_a = None;
@@ -831,7 +866,8 @@ fn try_convert_video(
             }
             for frame in decoder.decode(&packet)? {
                 for frame in graph.run_all(frame)? {
-                    let frame = prepare_video_frame(frame, target_video.as_ref())?;
+                    let frame =
+                        timestamp_for_output(prepare_video_frame(frame, target_video.as_ref())?);
                     for mut pkt in encoder.encode(&frame)? {
                         pkt.stream_index = out_v;
                         muxer.write_packet(&pkt)?;
@@ -864,7 +900,8 @@ fn try_convert_video(
         match decoder.receive_frame() {
             Ok(frame) => {
                 for frame in graph.run_all(frame)? {
-                    let frame = prepare_video_frame(frame, target_video.as_ref())?;
+                    let frame =
+                        timestamp_for_output(prepare_video_frame(frame, target_video.as_ref())?);
                     for mut pkt in encoder.encode(&frame)? {
                         pkt.stream_index = out_v;
                         muxer.write_packet(&pkt)?;
@@ -1084,6 +1121,7 @@ fn parse_bit_rate(s: &str) -> Result<u64> {
 
 fn parse_video_codec_name(name: &str) -> Result<CodecId> {
     match name.to_ascii_lowercase().as_str() {
+        "vp8" => Ok(CodecId::Vp8),
         "hevc" | "h265" => Ok(CodecId::Hevc),
         "h264" | "libx264" | "x264" | "h264_nvenc" | "nvenc" | "native" | "rumpeg" | "avc" => {
             Ok(CodecId::H264)
@@ -1222,7 +1260,9 @@ fn try_remux_copy(
         MediaType::Audio => copy_a,
         _ => false,
     };
-    if !want_copy || !output_supports_copy(in_stream.media_type, output) {
+    let matroska_copy =
+        is_matroska_output(output) && in_stream.codec_params.codec_id == CodecId::Vp8;
+    if !want_copy || !(matroska_copy || output_supports_copy(in_stream.media_type, output)) {
         return Ok(None);
     }
 
@@ -1260,6 +1300,12 @@ fn try_remux_copy(
         }
         let mut pkt = packet;
         pkt.stream_index = out_index;
+        if matroska_copy {
+            let time_base = muxer.streams()[out_index].time_base;
+            pkt.pts = pkt.pts.rescale(in_stream.time_base, time_base);
+            pkt.dts = pkt.dts.rescale(in_stream.time_base, time_base);
+            pkt.duration = in_stream.time_base.rescale(pkt.duration, time_base);
+        }
         muxer.write_packet(&pkt)?;
         copied += 1;
     }

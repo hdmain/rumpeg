@@ -3,6 +3,7 @@
 use crate::hevcraw::HevcRawMuxer;
 use crate::image2::Image2Muxer;
 use crate::io::{IoWriter, MediaIo};
+use crate::matroska_mux::MatroskaMuxer;
 use crate::mp4::Mp4Muxer;
 use crate::stream::Stream;
 use crate::wav::WavMuxer;
@@ -59,6 +60,8 @@ impl OutputContext {
         let muxer: Box<dyn Muxer> = match format_name {
             "hevc" | "h265" | "265" => Box::new(HevcRawMuxer::default()),
             "wav" => Box::new(WavMuxer::new()),
+            "mkv" | "matroska" => Box::new(MatroskaMuxer::new("matroska")),
+            "webm" => Box::new(MatroskaMuxer::new("webm")),
             "mp4" | "m4v" | "mov" => Box::new(Mp4Muxer::new()),
             "jpg" | "jpeg" | "image2" => Box::new(Image2Muxer::with_codec(CodecId::Mjpeg)),
             "png" => Box::new(Image2Muxer::with_codec(CodecId::Png)),

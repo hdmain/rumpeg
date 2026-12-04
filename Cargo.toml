@@ -47,6 +47,7 @@ rusty-opus = "1.0"
 # AV1 (rav1d) deferred — only a C-ABI surface today; not registered until wrapped.
 rusty_h265 = { version = "0.6", default-features = false }
 rusty_vp9 = "0.1"
+oxideav-vp8 = { version = "=0.2.7", default-features = false }
 oxideav-h265 = "=0.0.15"
 # H.264 encode: pure-Rust ME/CABAC/ABR (no OpenH264 asm FFI)
 rusty_h264-encoder = { version = "0.16", default-features = false, features = ["std", "global-alloc"] }

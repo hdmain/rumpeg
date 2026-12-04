@@ -32,6 +32,7 @@ rusty-opus = { workspace = true }
 rusty_h265 = { workspace = true }
 oxideav-h265 = { workspace = true }
 rusty_vp9 = { workspace = true }
+oxideav-vp8 = { workspace = true }
 rusty_h264-encoder = { workspace = true }
 rusty_h264-common = { workspace = true }
 x264 = { workspace = true, optional = true }
